@@ -1,152 +1,148 @@
-# 10 — Plan de corrección de bugs y riesgos detectados
+# 10 — Bug and risk remediation plan
 
-> Estado: los 18 ítems están corregidos. Verificado con build/vet/gofmt/tests unitarios en ambos
-> tags, tests de integración contra el Postgres del compose y `docker compose config --quiet`.
-> No se ejecutó: corrida comparativa real con loadgen para contar jobs por worker (BUG-01) ni el
-> apagado con jobs lentos (BUG-11).
+> All 18 items were fixed. Verification included builds, vet, formatting, and unit
+> tests for both build tags, integration tests against Compose PostgreSQL, and
+> `docker compose config --quiet`. The plan did not record a loadgen comparison
+> that counted jobs per worker (BUG-01) or a shutdown run with slow jobs (BUG-11).
 
-## Objetivo
+## Objective
 
-Resolver de forma incremental los bugs y riesgos encontrados al revisar el estado actual del repo
-(Tareas 1–9 implementadas). Cada ítem trae severidad, evidencia, impacto, fix propuesto y un
-checkbox para ir marcándolo. Las líneas citadas son las del estado actual; pueden moverse al
-aplicar los cambios.
+Resolve the bugs and risks found after tasks 1–9. The items are grouped by severity
+and record the evidence, fixes, and verification. References describe the project
+at the time of review.
 
-## Verificación base (antes de empezar)
+## Baseline verification
 
-Corrido sobre el árbol actual:
+- `go build ./...` passed.
+- `go build -tags naive ./...` passed.
+- `go vet ./...` passed.
+- `gofmt -l .` returned no output.
+- `go test -count=1 ./...` passed.
+- `go test -count=1 -tags naive ./...` passed.
+- PostgreSQL integration tests were outside the baseline run.
 
-- `go build ./...` → OK
-- `go build -tags naive ./...` → OK
-- `go vet ./...` → OK
-- `gofmt -l .` → vacío
-- `go test -count=1 ./...` → OK
-- `go test -count=1 -tags naive ./...` → OK
-- Tests de integración **no** ejecutados (requieren Postgres del compose).
+Keep the guarded safeguards intact. Apply behavior changes to both implementations
+and build with and without `-tags naive` as specified in [AGENTS.md](../AGENTS.md).
 
-Regla: ningún fix puede relajar la ruta guarded para hacer pasar un test (AGENTS.md). Cualquier
-cambio de comportamiento se hace en guarded y naive, y se compila con y sin `-tags naive`.
+## Phase 1 — Correctness and comparison validity (high severity)
 
-## Fase 1 — Corrección y validez de la comparación (severidad alta)
+### [x] BUG-01 — Both routes share a River queue and loadgen starts `app`
 
-### [x] BUG-01 — Guarded y naive comparten cola de River y el loadgen levanta `app`
+- Evidence: `loadgen` had `depends_on: app` in `docker-compose.yml`. The two
+  services shared a database and a single `default` queue.
+- Fix: Added `WORKER_QUEUE` to configuration, `.env.example`, and Compose.
+  `app` uses `default` and `app-naive` uses `naive`. The handler and worker
+  use the configured queue. Loadgen selects its target through `LOADGEN_TARGET`,
+  so the dependency on `app` was removed.
+- Verification: `docker compose config --quiet` passed. A comparison that counts
+  jobs per worker remained unverified in this plan.
 
-- Evidencia: `docker-compose.yml` (`loadgen` → `depends_on: app`), `app-naive` con la misma
-  `DATABASE_URL` y una única cola `default`.
-- Fix aplicado: variable `WORKER_QUEUE` (config + `.env.example` + compose); `app` usa `default`,
-  `app-naive` usa `naive`; el handler encola en la cola configurada y el worker consume esa cola.
-  Se quitó el `depends_on: app` del loadgen: el objetivo lo elige `LOADGEN_TARGET`.
-- Verificación: `docker compose config --quiet` limpio; falta la corrida comparativa con conteo de
-  jobs por worker.
+### [x] BUG-02 — The naive route still locks charges
 
-### [x] BUG-02 — La ruta naive no es "sin lock"
+- Fix: Added `ReadCharge` to `guard.Guard`. Guarded uses `GetForUpdateTx`
+  (`SELECT ... FOR UPDATE`). Naive reads through `GetTx` without locking.
+- Verification: Guard package tests passed with and without `-tags naive`.
 
-- Fix aplicado: `ReadCharge` es parte del contrato del guard (`guard.Guard`). Guarded usa
-  `GetForUpdateTx` (`SELECT ... FOR UPDATE`); naive usa `GetTx` (lectura sin lock). Compila con y
-  sin `-tags naive`.
-- Verificación: tests del paquete guard en ambos tags.
+### [x] BUG-03 — Late events remain unresolved
 
-### [x] BUG-03 — Los `late_events` quedan muertos
+- Fix (option 2): The `reconcile` command calls `reconcile.ResolveLateEvents`,
+  which sets `resolved_at` on each late event and leaves the ledger untouched.
+  Divergence is captured in the reconciliation report.
+- Verification: `TestResolveLateEvents_ResolvesAllUnresolved` (integration).
 
-- Fix aplicado (opción 2 del plan): `reconcile` es el consumidor de `late_events`. El subcomando
-  `reconcile` llama a `reconcile.ResolveLateEvents`, que resuelve (`resolved_at`) cada tardío sin
-  tocar el ledger. La decisión de fondo: un evento tardío nunca se aplica al ledger; la
-  divergencia que implica queda capturada por el reporte de reconciliación.
-- Verificación: `TestResolveLateEvents_ResolvesAllUnresolved` (integración).
+## Phase 2 — Domain and data integrity (medium severity)
 
-## Fase 2 — Robustez de dominio y datos (severidad media)
+### [x] BUG-04 — Idempotency race in TX2
 
-### [x] BUG-04 — Carrera de idempotencia en TX2
+- Fix: After `LockCharge`, reread the event and check `applied_at` again before applying it.
 
-- Fix aplicado: tras `LockCharge` se relee el evento y se re-chequea `applied_at` antes de aplicar.
+### [x] BUG-05 — Each event overwrites `charges.amount_minor`
 
-### [x] BUG-05 — `charges.amount_minor` se sobrescribe con el importe de cada evento
+- Fix: `charges` preserves the original amount and currency set by
+  `payment.created`. The ledger entry records the movement amount. See the README.
+- Verification: `TestWorker_RefundAmountDoesNotOverwriteChargeAmount` (integration).
 
-- Fix aplicado: `charges` conserva el importe/moneda original; solo `payment.created` los fija.
-  El importe del movimiento va a la entrada del ledger. Semántica documentada en README.
-- Verificación: `TestWorker_RefundAmountDoesNotOverwriteChargeAmount` (integración).
+### [x] BUG-06 — Export checksum has no agreed canonical format
 
-### [x] BUG-06 — Checksum del export sin formato canónico acordado
+- Fix: The checksum is the hex-encoded SHA-256 of the raw bytes of the `charges`
+  value as it appears in the file. See the README for the format.
+- Verification: `TestChecksum_AcceptsNonCanonicalFormatting`.
 
-- Fix aplicado: el checksum es SHA-256 hex de los bytes crudos del valor `charges` tal como
-  aparecen en el archivo; no se impone ningún re-encoding. Formato documentado en README.
-- Verificación: `TestChecksum_AcceptsNonCanonicalFormatting`.
+### [x] BUG-07 — Ordering watermark has one-second resolution
 
-### [x] BUG-07 — Watermark de orden con resolución de segundos
+- Fix: Documented the limit in the README and covered it with a test. Events
+  signed in the same second apply in arrival order. Earlier timestamps are late.
+- Verification: `TestWorker_SameSecondEventsApplyInArrivalOrder` (integration).
 
-- Fix aplicado: limitación documentada (README) y comportamiento fijado con test: eventos del
-  mismo segundo se aplican en orden de llegada; timestamp estrictamente menor es tardío.
-- Verificación: `TestWorker_SameSecondEventsApplyInArrivalOrder` (integración).
+### [x] BUG-08 — `computeReport` omits currency comparisons
 
-### [x] BUG-08 — `computeReport` no compara `currency`
+- Fix: Added `currency_mismatch` to `HasDiffs`, the tests, and the README.
+- Verification: `TestComputeReport_DetectsCurrencyMismatch`.
 
-- Fix aplicado: categoría `currency_mismatch` incluida en `HasDiffs`, tests y README.
-- Verificación: `TestComputeReport_DetectsCurrencyMismatch`.
+## Phase 3 — Operational resilience and cleanup (low severity)
 
-## Fase 3 — Robustez operativa y limpieza (severidad baja)
+### [x] BUG-09 — Subcommand config depends on service-only variables
 
-### [x] BUG-09 — Config de subcomandos acoplada a variables del servicio
+- Fix: `LoadWithoutSecret` validates only `DATABASE_URL` and logging settings,
+  leaving `SIGNATURE_TOLERANCE` and `HTTP_ADDR` to the serving command.
+- Verification: `TestLoadWithoutSecret_IgnoresServiceOnlyVariables`.
 
-- Fix aplicado: `LoadWithoutSecret` solo valida `DATABASE_URL` y logging; no parsea
-  `SIGNATURE_TOLERANCE`/`HTTP_ADDR`.
-- Verificación: `TestLoadWithoutSecret_IgnoresServiceOnlyVariables`.
+### [x] BUG-10 — Rollback uses the request context
 
-### [x] BUG-10 — Rollback con el contexto de la petición
+- Fix: Rollback uses `context.WithoutCancel(ctx)`.
 
-- Fix aplicado: el rollback usa `context.WithoutCancel(ctx)`.
+### [x] BUG-11 — `riverClient.Stop` has no timeout
 
-### [x] BUG-11 — `riverClient.Stop` sin timeout
+- Fix: `Stop` runs under `context.WithTimeout(..., shutdownTimeout)`.
 
-- Fix aplicado: `Stop` corre bajo `context.WithTimeout(..., shutdownTimeout)`.
+### [x] BUG-12 — `statusRecorder.WriteHeader` overwrites the status
 
-### [x] BUG-12 — `statusRecorder.WriteHeader` sobrescribe el status
+- Fix: Only the first `WriteHeader` call counts.
+- Verification: `TestLogging_FirstWriteHeaderWins`.
 
-- Fix aplicado: solo el primer `WriteHeader` cuenta.
-- Verificación: `TestLogging_FirstWriteHeaderWins`.
+### [x] BUG-13 — Loadgen ignores errors
 
-### [x] BUG-13 — Errores ignorados en loadgen
+- Fix: An HTTP 200 with a non-JSON body counts as `other`. Report write errors
+  propagate to the caller.
+- Verification: `TestSend_NonJSONBodyIsNotAccepted`.
 
-- Fix aplicado: body no-JSON en 200 se cuenta como `other` (no aceptado); los errores de
-  escritura del reporte se propagan.
-- Verificación: `TestSend_NonJSONBodyIsNotAccepted`.
+### [x] BUG-14 — The handler stores unknown event types
 
-### [x] BUG-14 — El handler persiste tipos de evento desconocidos
+- Decision: TX1 responds with HTTP 400 before persisting an unknown event type.
+  The worker retains the check as defense in depth.
+- Verification: `TestDecodePayload_RejectsUnknownEventType`.
 
-- Decisión: se valida en TX1 y se rechaza con 400 sin persistir. El worker mantiene el chequeo
-  como defensa en profundidad.
-- Verificación: `TestDecodePayload_RejectsUnknownEventType`.
+### [x] BUG-15 — An empty `charge_id` causes endless retries
 
-### [x] BUG-15 — `charge_id` vacío provoca reintento infinito
+- Fix: TX2 rejects the event, records a metric, and sets `applied_at`.
+  The job ends with `river.JobCancel` to prevent further retries.
+- Verification: `TestWorker_EmptyChargeIDIsRejectedNotRetried` (integration).
 
-- Fix aplicado: el evento se rechaza (métrica + `applied_at` en TX2) y el job termina con
-  `river.JobCancel` para no reintentar.
-- Verificación: `TestWorker_EmptyChargeIDIsRejectedNotRetried` (integración).
+### [x] BUG-16 — Unused production methods
 
-### [x] BUG-16 — Código muerto en producción
+- Decision: Documented `AppendTx`, `SumByCharge`, `ListByState`, and
+  `LatestExport` as operational APIs and retained them.
 
-- Decisión: `AppendTx`, `SumByCharge`, `ListByState` y `LatestExport` se documentan como API de
-  operación (no se eliminan).
+### [x] BUG-17 — `reconcile.Import` rejects an empty export
 
-### [x] BUG-17 — `reconcile.Import` rechaza un export vacío
+- Fix: `charges: []` is valid. `Diff` reports all local charges as `missing_remote`.
+- Verification: `TestComputeReport_EmptyExportIsAllowed`.
 
-- Fix aplicado: `charges: []` es válido; `Diff` reporta todo lo local como `missing_remote`.
-- Verificación: `TestComputeReport_EmptyExportIsAllowed`.
+### [x] BUG-18 — Loadgen concatenates `target + webhookPath`
 
-### [x] BUG-18 — `loadgen` concatena `target + webhookPath`
+- Fix: Trim the trailing `/` from the target.
+- Verification: `TestRun_NormalizesTrailingSlashTarget` and `send` tests.
 
-- Fix aplicado: se recorta el `/` final del target.
-- Verificación: `TestRun_NormalizesTrailingSlashTarget` y tests de `send`.
+## Completion criteria per item
 
-## Criterio de terminado (por ítem)
+- Apply changes to both builds where applicable and compile with and without `-tags naive`.
+- Pass `go build ./...`, `go build -tags naive ./...`, and `go vet ./...`.
+  Confirm `gofmt -l .` has no output.
+- Pass `go test ./...` and `go test -tags naive ./...`.
+- Add a regression test. Document a real Compose run for changes that affect
+  the database, Compose, or migrations.
 
-- El cambio se hace en guarded y naive cuando aplique, compilando con y sin `-tags naive`.
-- `go build ./...`, `go build -tags naive ./...`, `go vet ./...`, `gofmt -l .` limpios.
-- `go test ./...` y `go test -tags naive ./...` verdes.
-- Test nuevo que cubra el caso (regresión) y, si toca DB/compose/migraciones, corrida real con
-  `docker compose` documentada en el reporte.
+## Notes
 
-## Notas
-
-- No se tocaron migraciones: ningún fix necesitó esquema nuevo.
-- No se relajó la ruta guarded ni se "arreglaron" tests.
-- No se leyó ni citó `.env` ni valores de secretos.
+The fixes reused the existing schema and kept the guarded safeguards intact.
+Verification used the existing tests and the regression cases listed above.

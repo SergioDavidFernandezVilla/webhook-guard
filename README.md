@@ -1,27 +1,27 @@
 # webhook-guard
 
-Servicio en Go que ingiere webhooks de una pasarela de pagos y los aplica a un ledger de forma
-idempotente y ordenada: firma verificada, evento persistido una sola vez, transiciones de estado
-validadas, trabajo pesado diferido a un worker, eventos tardíos registrados aparte y reconciliación
-contra el export de la pasarela. Incluye una ruta `naive` sin guardas para comparar el comportamiento
-bajo carga real.
+A Go service that ingests payment gateway webhooks and applies them to a ledger
+idempotently and in order. It verifies signatures, stores each event once, validates
+state transitions, and defers processing to a worker. It records late events separately
+and reconciles against the gateway export. A `naive` route omits the guards so you can
+compare both routes under load.
 
-Diagramas de flujo y una explicación en inglés: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
-Material listo para publicar: [`docs/LINKEDIN_POST.md`](docs/LINKEDIN_POST.md).
+See [architecture and flows](docs/ARCHITECTURE.md) for diagrams and
+[the LinkedIn post](docs/LINKEDIN_POST.md) for a shareable summary.
 
-## Cómo funciona
+## How it works
 
-- `POST /webhooks/payments` exige `X-Signature: t=<unix>,v1=<hmac>` calculada sobre el body crudo
-  (tolerancia por defecto 300s).
-- **TX1** (handler): verifica la firma, inserta el evento una sola vez (`ON CONFLICT`) y encola un
-  job de River en la misma transacción. Responde 2xx solo después del commit.
-- **TX2** (worker River): toma un lock por cargo, valida la transición, actualiza `charges`, añade
-  una fila al ledger append-only y marca `applied_at`. Lo inválido se rechaza y se registra.
-- Los eventos fuera de orden o de un cargo cerrado van a `late_events`.
-- `reconcile` importa el export, compara el estado e importe de `charges` contra el export y persiste
-  el reporte; el ledger append-only queda como auditoría y no se usa como suma de importes.
+- `POST /webhooks/payments` requires an `X-Signature: t=<unix>,v1=<hmac>` header. The HMAC
+  covers the raw request body. The default timestamp tolerance is 300 seconds.
+- **TX1** (handler) verifies the signature, stores the event once with `ON CONFLICT`,
+  and enqueues a River job in the same transaction. It returns 2xx only after commit.
+- **TX2** (River worker) locks the charge, validates the transition, updates `charges`,
+  appends a ledger entry, and marks `applied_at`. It rejects and records invalid transitions.
+- Out-of-order events and events for closed charges go to `late_events`.
+- `reconcile` imports the export, compares charge state and amounts, and stores the
+  report. The append-only ledger provides an audit trail.
 
-## Arranque
+## Getting started
 
 ```
 cp .env.example .env
@@ -29,48 +29,48 @@ docker compose up -d --build
 docker compose run --rm migrate
 docker compose ps
 curl -i localhost:8080/healthz    # 200
-curl -i localhost:8080/readyz     # 200 si Postgres responde
+curl -i localhost:8080/readyz     # 200 when PostgreSQL responds
 ```
 
-El servicio `migrate` aplica `migrations/` (one-shot; ya corre dentro de `up`). River crea sus
-propias tablas (`river_*`) desde `serve` al arrancar.
+The one-shot `migrate` service applies `migrations/` as part of `up`. River creates its
+own tables (`river_*`) when `serve` starts.
 
 ## Dashboard
 
-El dashboard es una vista **de solo lectura** de la bandeja, el ledger, los cargos, los tardíos y
-la reconciliación. Es un build estático de Astro servido por Caddy, que hace de proxy inverso de
-`/api/*` hacia el servicio Go en la red privada del compose. El navegador nunca ve `DATABASE_URL`
-ni `WEBHOOK_SIGNING_SECRET`.
+The dashboard provides a **read-only** view of the event inbox, ledger, charges, late
+events, and reconciliation. Caddy serves the static Astro build and proxies `/api/*`
+to the Go service on the private Compose network. The browser never receives
+`DATABASE_URL` or `WEBHOOK_SIGNING_SECRET`.
 
 ```
 docker compose --profile dashboard up -d --build dashboard
-# o: make dashboard
-curl -i localhost:4321/                # HTML del dashboard
-curl -i localhost:4321/api/v1/overview # API JSON de lectura
+# Or: make dashboard
+curl -i localhost:4321/                # Dashboard HTML
+curl -i localhost:4321/api/v1/overview # Read-only JSON API
 ```
 
-El dashboard corre en `127.0.0.1:${DASHBOARD_PORT}` (4321 por defecto) y es bilingüe EN/ES con
-tema claro y oscuro. Las páginas son: Overview, Charges (con detalle de ledger, eventos y tardíos),
-Events, Late events, Reconciliation y una comparativa guarded vs naive (tabla de referencia más
-las corridas en vivo que se hayan ingerido).
+The dashboard runs on `127.0.0.1:${DASHBOARD_PORT}` (default 4321). It supports English
+and Spanish in light and dark themes. Pages include Overview, Charges (with ledger,
+event, and late-event details), Events, Late Events, Reconciliation, and a guarded vs
+naive comparison with baseline data and any published runs.
 
-El sistema visual es **The Strip Rack**: barra superior, registro de eventos como tiras de papel con
-una cadena perforada `creado → autorizado → capturado`, y un raíl de bahía para el estado del
-sistema. Los tokens y las reglas están en `DESIGN.md` (y `.impeccable/design.json`); las decisiones
-de producto, en `PRODUCT.md`.
+The visual system, **The Strip Rack**, uses a top bar, paper strips with a punched
+`created → authorized → captured` chain, and a bay rail for system status. See
+[DESIGN.md](DESIGN.md) and [the design sidecar](.impeccable/design.json) for tokens and
+rules, and [PRODUCT.md](PRODUCT.md) for product decisions.
 
-Hay dos rutas de escritura, ambas apagadas por defecto y gateadas:
+Two opt-in endpoints allow writes:
 
-- `POST /api/v1/demo/webhooks` **solo existe cuando `DEMO_MODE=true`**. Acepta un escenario de una
-  allowlist (`accepted`, `duplicate`, `invalid_signature`, `expired`, `invalid_transition`), exige
-  JSON y mismo origen, tiene rate limit y nunca recibe el secreto: la firma se calcula en el
-  servidor.
-- `POST /api/v1/loadgen/runs` **solo existe cuando `LOADGEN_INGEST=true`**. Recibe el reporte de una
-  corrida de loadgen (mismo origen, JSON, campos validados) y lo persiste en `loadgen_runs`; es lo
-  que alimenta la comparativa en vivo. Las lecturas `GET /api/v1/loadgen/runs` y
-  `GET /api/v1/loadgen/latest` están siempre disponibles y son de solo lectura.
+- `POST /api/v1/demo/webhooks` is available only with `DEMO_MODE=true`. It accepts
+  an allowlisted scenario (`accepted`, `duplicate`, `invalid_signature`, `expired`,
+  `invalid_transition`), requires same-origin JSON requests, and enforces a rate limit.
+  The server computes the signature using its own secret.
+- `POST /api/v1/loadgen/runs` is available only with `LOADGEN_INGEST=true`. It validates
+  same-origin JSON run reports and stores them in `loadgen_runs` for the live comparison.
+  The read-only `GET /api/v1/loadgen/runs` and `GET /api/v1/loadgen/latest` endpoints
+  are always available.
 
-Desarrollo local del frontend (HMR, proxy de `/api` a `localhost:8080`):
+For local frontend development with hot reload and an `/api` proxy to `localhost:8080`:
 
 ```
 cd web
@@ -78,71 +78,73 @@ npm ci
 npm run dev        # http://localhost:4321
 ```
 
-## Ingesta
+## Ingestion
 
-Body mínimo:
+A minimal request body:
 
 ```json
 {"event_id":"evt_1","type":"payment.captured","charge_id":"ch_1","data":{"amount_minor":1000,"currency":"USD"}}
 ```
 
-Tipos admitidos: `payment.created`, `payment.authorized`, `payment.captured`, `payment.failed`,
-`payment.refunded`. Un tipo desconocido se rechaza con 400 en TX1 y no se persiste. El body completo
-se guarda en `webhook_events.payload`.
+Supported types are `payment.created`, `payment.authorized`, `payment.captured`,
+`payment.failed`, and `payment.refunded`. TX1 rejects unknown types with HTTP 400
+before persistence. The full request body is stored in `webhook_events.payload`.
 
-`data.amount_minor` es el **importe del movimiento** (p. ej. el monto del reembolso en
-`payment.refunded`). `charges.amount_minor` guarda el importe original del cargo: solo
-`payment.created` lo fija; los demás eventos no lo sobrescriben. El importe del movimiento vive en
-la entrada del ledger.
+`data.amount_minor` is the **movement amount**, such as the amount refunded in
+`payment.refunded`. Only `payment.created` sets the original amount in
+`charges.amount_minor`. The ledger entry records the movement amount.
 
-## Configuración
+## Configuration
 
-Solo por variables de entorno; los nombres están en `.env.example`. Servicio: `HTTP_ADDR`,
-`DATABASE_URL`, `WEBHOOK_SIGNING_SECRET`, `SIGNATURE_TOLERANCE`, `WORKER_QUEUE`, `LOG_LEVEL`,
-`LOG_FORMAT`, `DEMO_MODE`, `LOADGEN_INGEST`. Dashboard: `DASHBOARD_PORT` (puerto del compose) y,
-solo en desarrollo, `API_PROXY_TARGET` para el proxy de Astro. Loadgen: `LOADGEN_TARGET`,
-`LOADGEN_WEBHOOK_SECRET`, `LOADGEN_MODE`, `LOADGEN_EVENTS`, `LOADGEN_CONCURRENCY`, `LOADGEN_SEED`,
-`LOADGEN_FORMAT`, `LOADGEN_ROUTE` y `LOADGEN_RESULT_URL`.
+Configure the project through environment variables listed in `.env.example`.
 
-`WORKER_QUEUE` es la cola de River que consume el binario. El servicio `app` usa `default` y
-`app-naive` usa `naive`, así que un worker nunca consume los jobs del otro. La ruta guarded y la
-naive **no deben correr como workers al mismo tiempo sobre la misma cola**: la comparación exige un
-worker por vez.
+- Service: `HTTP_ADDR`, `DATABASE_URL`, `WEBHOOK_SIGNING_SECRET`, `SIGNATURE_TOLERANCE`,
+  `WORKER_QUEUE`, `LOG_LEVEL`, `LOG_FORMAT`, `DEMO_MODE`, and `LOADGEN_INGEST`.
+- Dashboard: `DASHBOARD_PORT` for Compose and `API_PROXY_TARGET` for the Astro development proxy.
+- Loadgen: `LOADGEN_TARGET`, `LOADGEN_WEBHOOK_SECRET`, `LOADGEN_MODE`, `LOADGEN_EVENTS`,
+  `LOADGEN_CONCURRENCY`, `LOADGEN_SEED`, `LOADGEN_FORMAT`, `LOADGEN_ROUTE`, and
+  `LOADGEN_RESULT_URL`.
 
-## Operación
+`WORKER_QUEUE` selects the River queue. `app` uses `default` and `app-naive` uses `naive`,
+so each worker consumes its own jobs. Keep the two implementations on separate queues
+to compare them correctly.
+
+## Operations
 
 ```
 go run ./cmd/webhook-guard replay --from <ts> --to <ts> [--dry-run]
 go run ./cmd/webhook-guard reconcile --export <file|->
-go run ./cmd/webhook-guard report --last    # exit 3 si hay diffs
+go run ./cmd/webhook-guard report --last    # Exit code 3 if differences exist
 ```
 
-`--from`/`--to` aceptan RFC3339 o segundos Unix. El export es JSON con `batch_id`, `checksum`
-(SHA-256 hex de los **bytes crudos** del valor `charges` tal como aparecen en el archivo — el
-checksum cubre el texto, no un re-encoding canónico) y `charges` (`charge_id`, `state`,
-`amount_minor`, `currency`). Un export con `charges: []` es válido: `Diff` reporta cada cargo local
-como `missing_remote`. El reporte incluye las categorías `amount_mismatch`, `state_mismatch`,
-`currency_mismatch`, `missing_local` y `missing_remote`. Los artefactos quedan en
-`reconciliation_exports` y `reconciliation_reports`. `reconcile` también consume la cola de
-`late_events`: cada tardío queda `resolved_at` tras la corrida (nunca se aplica al ledger).
+`--from` and `--to` accept RFC 3339 timestamps or Unix seconds. The JSON export contains
+`batch_id`, `checksum`, and `charges` (`charge_id`, `state`, `amount_minor`, and
+`currency`). The checksum is the hex-encoded SHA-256 of the raw bytes of the `charges`
+value as it appears in the file.
 
-Orden: el watermark de orden usa `signature_timestamp`, que tiene resolución de segundos. Dos
-eventos firmados en el mismo segundo se aplican en orden de llegada; un evento con timestamp
-estrictamente menor que el último aplicado se considera tardío.
+An export with `charges: []` is valid. `Diff` reports each local charge as `missing_remote`.
+The report includes `amount_mismatch`, `state_mismatch`, `currency_mismatch`,
+`missing_local`, and `missing_remote`. Artifacts are stored in `reconciliation_exports`
+and `reconciliation_reports`. The command also sets `resolved_at` on late events,
+keeping them out of the ledger.
+
+The ordering watermark uses `signature_timestamp`, which has one-second resolution.
+Events signed in the same second apply in arrival order. An event with a timestamp
+earlier than the last applied timestamp is late.
 
 ## Guarded vs naive
 
-La ruta por defecto (`app`, 8080) es guarded. `app-naive` (perfil `naive`, 8081) usa `INSERT` plano,
-sin lock y sin validación de transiciones; existe solo para comparar. El loadgen re-firma cada
-intento con un timestamp nuevo.
+The default route (`app`, port 8080) is guarded. The comparison route (`app-naive`,
+profile `naive`, port 8081) uses a plain `INSERT` and omits locking and transition
+validation. Loadgen signs each attempt with a fresh timestamp.
 
 ```
-# guarded
+# Guarded
 docker compose --profile load run --rm \
   -e LOADGEN_MODE=duplicate -e LOADGEN_EVENTS=500 -e LOADGEN_CONCURRENCY=20 \
   -e LOADGEN_SEED=3000 -e LOADGEN_FORMAT=json loadgen
 
-# naive
+# Naive
 docker compose --profile naive up -d --build app-naive
 docker compose --profile load run --rm \
   -e LOADGEN_TARGET=http://app-naive:8080 \
@@ -150,32 +152,33 @@ docker compose --profile load run --rm \
   -e LOADGEN_SEED=4000 -e LOADGEN_FORMAT=json loadgen
 ```
 
-Corrida real (Docker Desktop local, Postgres del compose, 500 eventos lógicos = 1000 peticiones,
-concurrencia 20; semillas distintas porque ambas rutas comparten la misma base):
+This local Docker Desktop run used Compose PostgreSQL and a concurrency of 20.
+Each route received 1,000 requests for 500 logical events. The routes used different
+seeds because they shared a database.
 
-| ruta | enviadas | aceptadas | duplicadas | 5xx | p50 ms | p95 ms | p99 ms |
+| Route | Sent | Accepted | Duplicates | 5xx | p50 ms | p95 ms | p99 ms |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | guarded (seed 3000) | 1000 | 500 | 500 | 0 | 35.9 | 285.7 | 531.1 |
 | naive (seed 4000) | 1000 | 500 | 0 | 500 | 19.6 | 195.5 | 395.6 |
 
-Ambas rutas dejan 500 eventos y 500 asientos de ledger. La diferencia está en la entrega duplicada:
-la guarded responde 200 `duplicate`, la naive responde 500. Las latencias son de esta máquina y
-sirven para comparar, no como benchmark absoluto.
+Each route produced 500 events and 500 ledger entries. For duplicate deliveries, the
+guarded route returned HTTP 200 with `duplicate`, and the naive route returned HTTP 500.
+The latency figures reflect this local run.
 
-Los tests de integración 6.5 muestran la otra diferencia: la ruta guarded rechaza la transición
-inválida y registra `jobs_rejected_transition`; la naive la aplica.
+Integration scenario 6.5 covers invalid transitions. The guarded route rejects the
+transition and records `jobs_rejected_transition`, while the naive route applies it.
 
-### Comparativa en vivo en el dashboard
+### Live comparison in the dashboard
 
-Con `LOADGEN_INGEST=true` en el servicio, el loadgen publica su resultado al terminar y la página
-`/compare` muestra la corrida más reciente de cada ruta, leída de `loadgen_runs` (migración `009_`).
-Si `LOADGEN_RESULT_URL` está vacío, el loadgen solo imprime el reporte y no escribe nada.
+When `LOADGEN_INGEST=true`, loadgen can publish its report after the run. The
+`/compare` page shows the latest run per route from `loadgen_runs` (migration `009_`).
+With an empty `LOADGEN_RESULT_URL`, loadgen only prints its report.
 
 ```
-# servicio con la ingesta gateada habilitada
+# Enable result ingestion
 LOADGEN_INGEST=true docker compose up -d app
 
-# corrida guarded que se publica
+# Publish a guarded run
 docker compose --profile load run --rm \
   -e LOADGEN_ROUTE=guarded \
   -e LOADGEN_RESULT_URL=http://app:8080/api/v1/loadgen/runs \
@@ -183,26 +186,26 @@ docker compose --profile load run --rm \
   -e LOADGEN_SEED=3000 -e LOADGEN_FORMAT=json loadgen
 ```
 
-La ruta naive se publica igual cambiando `LOADGEN_TARGET=http://app-naive:8080` y
-`LOADGEN_ROUTE=naive`. La tabla de referencia del README sigue visible en `/compare` como respaldo;
-las corridas en vivo se distinguen porque vienen de la base, con su `id` y `created_at`.
+To publish a naive run, set `LOADGEN_TARGET=http://app-naive:8080` and
+`LOADGEN_ROUTE=naive`. The baseline table stays visible in `/compare`. Published
+runs include their stored `id` and `created_at`.
 
-## Pruebas
+## Tests
 
 ```
-go test ./...                              # unitarios, sin DB
+go test ./...                              # Unit tests without a database
 go build -tags naive ./... && go test -tags naive ./...
-go test -tags integration ./internal/...   # requiere compose + migrate
-go test -tags integration ./test/          # escenarios 6.1–6.4 y 6.5 guarded
-go test -tags "integration naive" ./test/  # 6.5 naive
+go test -tags integration ./internal/...   # Requires Compose and migrations
+go test -tags integration ./test/          # Scenarios 6.1–6.4 and guarded 6.5
+go test -tags "integration naive" ./test/  # Naive 6.5
 
-cd web && npm ci && npm run check && npm run build   # dashboard
+cd web && npm ci && npm run check && npm run build   # Dashboard
 ```
 
-CI (`.github/workflows/ci.yml`) corre gofmt, build/vet/test en ambos tags, golangci-lint
-(`.golangci.yml`), los tests de integración contra un Postgres 17 con las migraciones aplicadas y
-`npm ci && npm run check && npm run build` del dashboard.
+[CI](.github/workflows/ci.yml) runs gofmt, builds and vets both variants, runs their
+tests and golangci-lint, and runs integration tests against PostgreSQL 17 with
+migrations applied. It also installs dependencies, checks, and builds the dashboard.
 
 ## License
 
-MIT — ver [LICENSE](LICENSE). Copyright (c) 2026 Sergio David Fernández Villa.
+[MIT](LICENSE). Copyright (c) 2026 Sergio David Fernández Villa.

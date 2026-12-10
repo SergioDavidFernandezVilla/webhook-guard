@@ -1,10 +1,10 @@
-# --- Secretos y configuración local -------------------------------------------
-# Todo .env real queda fuera; solo se versiona el ejemplo sin valores.
+# --- Secrets and local configuration -------------------------------------------
+# Track only the example environment file with placeholders.
 .env
 .env.*
 !.env.example
 
-# Credenciales, llaves y certificados: nunca al repo.
+# Keep credentials, keys, and certificates out of the repository.
 *.pem
 *.key
 *.crt
@@ -18,8 +18,8 @@ secrets/
 .secrets/
 *.secret
 
-# --- Datos y dumps -----------------------------------------------------------
-# AGENTS.md: prohibido versionar dumps de datos.
+# --- Data and dumps -----------------------------------------------------------
+# AGENTS.md prohibits committing data dumps.
 *.dump
 *.sql.gz
 *.sql.bz2
@@ -27,11 +27,10 @@ dumps/
 data/
 /pgdata/
 
-# Las migraciones SÍ se versionan aunque sean .sql (esto las protege de las
-# reglas de dumps de arriba si algún día se amplían).
+# Track SQL migrations even if broader dump rules are added later.
 !migrations/*.sql
 
-# --- Artefactos de build y binarios -----------------------------------------
+# --- Build artifacts and binaries -----------------------------------------
 /bin/
 /dist/
 /tmp/
@@ -43,19 +42,18 @@ data/
 *.test
 *.out
 *.a
-# Anclados a la raíz: sin la barra inicial ignorarían cmd/webhook-guard/ y
-# cualquier archivo llamado loadgen, que es lo que NO queremos.
+# Anchor these rules to the root so they only match the root binaries.
 /webhook-guard
 /loadgen
 
-# --- Cobertura y profiling ---------------------------------------------------
+# --- Coverage and profiling ---------------------------------------------------
 *.cover
 *.prof
 *.pprof
 coverage.*
 *.coverprofile
 
-# --- Logs y temporales -------------------------------------------------------
+# --- Logs and temporary files -------------------------------------------------------
 *.log
 *.log.*
 *.pid
@@ -70,8 +68,8 @@ web/.astro/
 web/.vite/
 npm-debug.log*
 
-# --- IDE y editores ----------------------------------------------------------
-# AGENTS.md: .idea es configuración del IDE, no se toca ni se versiona.
+# --- IDEs and editors ----------------------------------------------------------
+# AGENTS.md prohibits editing or tracking the IDE-managed .idea directory.
 .idea/
 .vscode/
 *.iml
@@ -80,7 +78,7 @@ npm-debug.log*
 .project
 .classpath
 
-# --- Sistema operativo -------------------------------------------------------
+# --- Operating system -------------------------------------------------------
 Thumbs.db
 ehthumbs.db
 desktop.ini
