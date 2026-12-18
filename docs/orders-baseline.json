@@ -1,0 +1,108 @@
+{
+  "run": "lab471986e84b8d431ab52d9bb95d1463b8",
+  "workers": 20,
+  "unique": [
+    {
+      "status": {
+        "201": 2000
+      },
+      "http_seconds": 1.382,
+      "rps": 1446.87,
+      "ms": {
+        "50": 12.85,
+        "95": 20.07,
+        "99": 25.3
+      },
+      "seconds_from_start_to_verified_drain": 9.285,
+      "orders_outbox_published_inbox": [
+        2000,
+        2000,
+        2000,
+        2000
+      ]
+    },
+    {
+      "status": {
+        "201": 2000
+      },
+      "http_seconds": 1.227,
+      "rps": 1629.83,
+      "ms": {
+        "50": 11.71,
+        "95": 15.88,
+        "99": 20.2
+      },
+      "seconds_from_start_to_verified_drain": 8.672,
+      "orders_outbox_published_inbox": [
+        2000,
+        2000,
+        2000,
+        2000
+      ]
+    },
+    {
+      "status": {
+        "201": 2000
+      },
+      "http_seconds": 1.148,
+      "rps": 1741.51,
+      "ms": {
+        "50": 10.95,
+        "95": 15.57,
+        "99": 19.53
+      },
+      "seconds_from_start_to_verified_drain": 7.992,
+      "orders_outbox_published_inbox": [
+        2000,
+        2000,
+        2000,
+        2000
+      ]
+    }
+  ],
+  "duplicate": {
+    "status": {
+      "200": 999,
+      "201": 1
+    },
+    "http_seconds": 0.215,
+    "rps": 4646.49,
+    "ms": {
+      "50": 4.0,
+      "95": 6.51,
+      "99": 7.79
+    },
+    "seconds_from_start_to_verified_drain": 0.446,
+    "orders_outbox_published_inbox": [
+      1,
+      1,
+      1,
+      1
+    ]
+  },
+  "offline": {
+    "status": {
+      "201": 200
+    },
+    "http_seconds": 0.127,
+    "rps": 1575.42,
+    "ms": {
+      "50": 11.62,
+      "95": 16.24,
+      "99": 17.83
+    },
+    "orders_outbox_published_inbox": [
+      200,
+      200,
+      0,
+      0
+    ]
+  },
+  "restart_to_drain_s": 51.297,
+  "after_restart": [
+    200,
+    200,
+    200,
+    200
+  ]
+}

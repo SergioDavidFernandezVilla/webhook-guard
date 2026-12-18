@@ -1,0 +1,74 @@
+name: Orders integration and EKS delivery
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose -p wgbench6 -f docker-compose.yml -f compose.orders.yml up -d --build orders
+      - run: python3 bench/orders/run.py --fault | tee results.json
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orders-benchmark
+          path: results.json
+      - if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        run: docker save wg-orders:local -o orders.tar
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        with:
+          name: tested-image
+          path: orders.tar
+          retention-days: 1
+
+  deploy:
+    needs: integration
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    environment: production
+    concurrency: wg-orders-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      EKS_CLUSTER: ${{ vars.EKS_CLUSTER }}
+      ECR_REPO: ${{ vars.ECR_REPO }}
+      NAMESPACE: ${{ vars.ORDERS_NAMESPACE }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-image
+      - run: docker load -i orders.tar
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.ORDERS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@v2
+        id: login
+      - name: Push tested image and deploy by digest
+        env:
+          REGISTRY: ${{ steps.login.outputs.registry }}
+        run: |
+          set -eu
+          : "${NAMESPACE:?}" "${ECR_REPO:?}" "${EKS_CLUSTER:?}"
+          repo="$REGISTRY/$ECR_REPO"
+          tag="$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker tag wg-orders:local "$repo:$tag"
+          docker push "$repo:$tag"
+          digest=$(aws ecr describe-images --repository-name "$ECR_REPO" --image-ids imageTag="$tag" --query 'imageDetails[0].imageDigest' --output text)
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          aws eks update-kubeconfig --name "$EKS_CLUSTER"
+          sed "s|wg-orders:local|$repo@$digest|" deploy/orders/app.yaml | kubectl -n "$NAMESPACE" apply -f -
+          kubectl -n "$NAMESPACE" rollout status deployment/wg-orders --timeout=300s

@@ -1,0 +1,12 @@
+{
+  "before": [
+    "wg-orders-6bb59659db-5t5vr",
+    "wg-orders-6bb59659db-rj5rh"
+  ],
+  "after": [
+    "wg-orders-6bb59659db-gw6h6",
+    "wg-orders-6bb59659db-rj5rh"
+  ],
+  "min_ready_sampled": 1,
+  "seconds": 6.677
+}
