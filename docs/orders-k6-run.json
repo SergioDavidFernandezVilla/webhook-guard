@@ -1,0 +1,117 @@
+{
+  "tool": "Grafana k6 1.0.0",
+  "vus": 20,
+  "bursts": [
+    {
+      "requests": 2000,
+      "rps": 1686.25,
+      "ms": {
+        "med": 11.191796499999999,
+        "p(95)": 15.782666749999999,
+        "p(99)": 17.96693693
+      },
+      "status_checks": {
+        "rate": 1,
+        "passes": 2000,
+        "fails": 0
+      },
+      "launch_to_verified_receipts_s": 2.258,
+      "counts": [
+        2000,
+        2000,
+        2000,
+        2000
+      ]
+    },
+    {
+      "requests": 2000,
+      "rps": 1773.12,
+      "ms": {
+        "med": 10.864321,
+        "p(95)": 14.126934549999998,
+        "p(99)": 15.96328901
+      },
+      "status_checks": {
+        "rate": 1,
+        "passes": 2000,
+        "fails": 0
+      },
+      "launch_to_verified_receipts_s": 2.209,
+      "counts": [
+        2000,
+        2000,
+        2000,
+        2000
+      ]
+    },
+    {
+      "requests": 2000,
+      "rps": 1719.02,
+      "ms": {
+        "med": 10.838523,
+        "p(95)": 14.882616699999998,
+        "p(99)": 22.145505299999776
+      },
+      "status_checks": {
+        "rate": 1,
+        "passes": 2000,
+        "fails": 0
+      },
+      "launch_to_verified_receipts_s": 2.24,
+      "counts": [
+        2000,
+        2000,
+        2000,
+        2000
+      ]
+    }
+  ],
+  "duplicate": {
+    "requests": 1000,
+    "rps": 9620.24,
+    "ms": {
+      "med": 1.6399305,
+      "p(95)": 3.6634355499999987,
+      "p(99)": 6.708480829999999
+    },
+    "status_checks": {
+      "rate": 1,
+      "passes": 1000,
+      "fails": 0
+    },
+    "launch_to_verified_receipts_s": 1.1,
+    "counts": [
+      1,
+      1,
+      1,
+      1
+    ]
+  },
+  "offline": {
+    "requests": 200,
+    "rps": 1584.35,
+    "ms": {
+      "p(99)": 20.75144926999999,
+      "med": 10.636965,
+      "p(95)": 17.7595207
+    },
+    "status_checks": {
+      "rate": 1,
+      "passes": 200,
+      "fails": 0
+    },
+    "counts": [
+      200,
+      200,
+      0,
+      0
+    ]
+  },
+  "restart_to_200_receipts_s": 21.891,
+  "after_restart": [
+    200,
+    200,
+    200,
+    200
+  ]
+}
