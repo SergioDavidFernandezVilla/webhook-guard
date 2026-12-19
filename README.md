@@ -209,3 +209,7 @@ migrations applied. It also installs dependencies, checks, and builds the dashbo
 ## License
 
 [MIT](LICENSE). Copyright (c) 2026 Sergio David Fernández Villa.
+
+## Grafana k6 load and recovery tests
+
+The local orders benchmark verified 6,000/6,000 orders with a median HTTP throughput of 1,719 requests/s at 20 virtual users. After stopping Kafka and forcing the Java process to exit, the test recovered 200/200 queued orders in 21.89 s. See the [k6 benchmark and reproduction steps](docs/orders-k6.md).
