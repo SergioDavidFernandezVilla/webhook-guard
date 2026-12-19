@@ -1,0 +1,108 @@
+{
+  "unique": [
+    {
+      "status": {
+        "201": 2000
+      },
+      "http_seconds": 9.212,
+      "rps": 217.1,
+      "ms": {
+        "50": 87.2,
+        "95": 135.76,
+        "99": 174.94
+      },
+      "seconds_from_start_to_verified_drain": 10.565,
+      "orders_outbox_published_inbox": [
+        2000,
+        2000,
+        2000,
+        2000
+      ]
+    },
+    {
+      "status": {
+        "201": 2000
+      },
+      "http_seconds": 7.55,
+      "rps": 264.92,
+      "ms": {
+        "50": 71.15,
+        "95": 99.6,
+        "99": 172.09
+      },
+      "seconds_from_start_to_verified_drain": 8.85,
+      "orders_outbox_published_inbox": [
+        2000,
+        2000,
+        2000,
+        2000
+      ]
+    },
+    {
+      "status": {
+        "201": 2000
+      },
+      "http_seconds": 6.982,
+      "rps": 286.47,
+      "ms": {
+        "50": 65.98,
+        "95": 86.76,
+        "99": 121.02
+      },
+      "seconds_from_start_to_verified_drain": 8.294,
+      "orders_outbox_published_inbox": [
+        2000,
+        2000,
+        2000,
+        2000
+      ]
+    }
+  ],
+  "duplicate": {
+    "status": {
+      "200": 999,
+      "201": 1
+    },
+    "http_seconds": 3.194,
+    "rps": 313.1,
+    "ms": {
+      "50": 59.37,
+      "95": 80.22,
+      "99": 130.52
+    },
+    "seconds_from_start_to_verified_drain": 4.444,
+    "orders_outbox_published_inbox": [
+      1,
+      1,
+      1,
+      1
+    ]
+  },
+  "offline": {
+    "status": {
+      "201": 200
+    },
+    "http_seconds": 0.713,
+    "rps": 280.39,
+    "ms": {
+      "50": 64.69,
+      "95": 81.54,
+      "99": 120.09
+    },
+    "orders_outbox_published_inbox": [
+      200,
+      200,
+      0,
+      0
+    ]
+  },
+  "restart_to_drain_s": 29.768,
+  "after_restart": [
+    200,
+    200,
+    200,
+    200
+  ],
+  "pod_recovery_s": 13.946,
+  "pod_min_ready": 1
+}
