@@ -1,0 +1,70 @@
+---
+- name: Install the isolated Webhook Guard observability lab
+  hosts: localhost
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: /usr/bin/python3
+    ns: wg-observability
+    root: "{{ playbook_dir }}/../.."
+    chart: "{{ playbook_dir }}/chart"
+  tasks:
+    - name: Check the Helm chart
+      ansible.builtin.command:
+        argv: [helm, lint, "{{ chart }}"]
+      changed_when: false
+    - name: Build the existing Spring Boot image
+      ansible.builtin.command:
+        argv: [docker, build, -t, "wg-observe-orders:local", "{{ root }}/orders"]
+      changed_when: true
+    - name: Load the image into kind
+      ansible.builtin.command:
+        argv: [kind, load, docker-image, "wg-observe-orders:local", --name, wg-observe]
+      changed_when: true
+    - name: Create the local namespace
+      ansible.builtin.shell: |
+        set -o pipefail
+        kubectl create namespace {{ ns | quote }} --dry-run=client -o yaml | kubectl apply -f -
+      args:
+        executable: /bin/bash
+      register: namespace_apply
+      changed_when: "'created' in namespace_apply.stdout"
+    - name: Look for an existing database credential
+      ansible.builtin.command:
+        argv: [kubectl, -n, "{{ ns }}", get, secret, wg-observe-db, --ignore-not-found, -o, name]
+      register: credential
+      changed_when: false
+    - name: Generate a runtime-only database password
+      ansible.builtin.shell: |
+        set -o pipefail
+        openssl rand -hex 24 | tr -d '\n' |
+          kubectl -n {{ ns | quote }} create secret generic wg-observe-db --from-file=password=/dev/stdin
+      args:
+        executable: /bin/bash
+      when: credential.stdout == ""
+      no_log: true
+    - name: Materialize the repository migrations and k6 scenario
+      ansible.builtin.shell: |
+        set -o pipefail
+        kubectl -n {{ ns | quote }} create configmap wg-migrations --from-file={{ (root ~ "/migrations") | quote }} --dry-run=client -o yaml |
+          kubectl -n {{ ns | quote }} apply -f -
+        kubectl -n {{ ns | quote }} create configmap wg-benchmark --from-file={{ (root ~ "/bench/orders/k6.js") | quote }} --dry-run=client -o yaml |
+          kubectl -n {{ ns | quote }} apply -f -
+      args:
+        executable: /bin/bash
+      register: inputs
+      changed_when: "'created' in inputs.stdout or 'configured' in inputs.stdout"
+    - name: Install or upgrade the stack
+      ansible.builtin.command:
+        argv:
+          - helm
+          - upgrade
+          - --install
+          - wg-observe
+          - "{{ chart }}"
+          - --namespace
+          - "{{ ns }}"
+          - --wait
+          - --wait-for-jobs
+          - --timeout
+          - 8m
+      changed_when: true

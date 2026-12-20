@@ -1,0 +1,12 @@
+images:
+  orders: wg-observe-orders:local
+  postgres: postgres:17-alpine
+  kafka: apache/kafka:3.9.1
+  migrate: migrate/migrate:v4.18.3
+  agent: ghcr.io/open-telemetry/opentelemetry-operator/autoinstrumentation-java:2.24.0
+  collector: otel/opentelemetry-collector-contrib:0.130.0
+  prometheus: prom/prometheus:v3.5.0
+  tempo: grafana/tempo:2.9.0
+  grafana: grafana/grafana:12.1.1
+orders:
+  replicas: 2
