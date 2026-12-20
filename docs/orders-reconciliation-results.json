@@ -1,0 +1,23 @@
+{
+  "filters_verified": [
+    "exact ID",
+    "delivery",
+    "ledger match",
+    "combined filters",
+    "empty results"
+  ],
+  "page_size": 50,
+  "keyboard_verified": [
+    "skip link",
+    "focus order",
+    "input and select with keyboard"
+  ],
+  "delayed_success_discarded": true,
+  "delayed_error_discarded": true,
+  "retry_after_error": true,
+  "write_route_rejected": true,
+  "invalid_filter_rejected": true,
+  "axe_violations": 0,
+  "viewport": "390x844",
+  "api": "Spring Boot with PostgreSQL"
+}

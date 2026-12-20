@@ -222,6 +222,7 @@ separate from the Java order benchmarks.
 | --- | --- |
 | [Orders operations console](docs/orders-ops.md) | React and TypeScript console, MongoDB read model, local recovery, and CI |
 | [Local observability in kind](docs/orders-observability.md) | Ansible and Helm deployment, OpenTelemetry, Prometheus, Grafana, and k6 recovery checks |
+| [Order reconciliation console](docs/orders-reconciliation.md) | Angular and RxJS report, Spring Boot filters, and local Playwright results |
 | [Orders service](docs/orders.md) | Request format, idempotency, PostgreSQL and Kafka behavior, and local setup |
 | [Local Grafana k6 benchmark](docs/orders-k6.md) | Synthetic HTTP load, duplicate requests and recovery verification |
 | [AWS EKS experiment](docs/orders-aws.md) | Recorded cloud run, network path, limitations and verified teardown |

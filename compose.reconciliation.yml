@@ -1,0 +1,11 @@
+services:
+  orders:
+    environment:
+      GUARD_ORDERS_RELAY_INITIAL_DELAY: ${RECONCILIATION_RELAY_INITIAL_DELAY:-PT5S}
+  reconciliation:
+    build: ./reconciliation-console
+    ports:
+      - "127.0.0.1:18090:8080"
+    depends_on:
+      orders:
+        condition: service_started
