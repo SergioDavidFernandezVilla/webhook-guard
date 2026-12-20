@@ -1,0 +1,40 @@
+name: Orders operations console
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  operations-console:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ops-console/package-lock.json
+      - name: Static analysis and production build
+        working-directory: ops-console
+        run: |
+          npm ci
+          npm run lint
+          npm run build
+      - name: Start local dependencies
+        run: docker compose -p wgops -f docker-compose.yml -f compose.orders.yml -f compose.ops.yml up -d --build ops
+      - name: Test duplicates, outage recovery and replay
+        run: |
+          set -o pipefail
+          python3 bench/orders/ops_check.py | tee ops-results.json
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: operations-console-results
+          path: ops-results.json
+      - name: Container logs on failure
+        if: failure()
+        run: docker compose -p wgops -f docker-compose.yml -f compose.orders.yml -f compose.ops.yml logs --tail=100 ops orders mongo kafka
