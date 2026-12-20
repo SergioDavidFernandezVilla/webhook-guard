@@ -1,0 +1,26 @@
+services:
+  mongo:
+    image: mongo:8.0
+    volumes:
+      - ops-mongo:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand({ ping: 1 })"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  ops:
+    build: ./ops-console
+    restart: on-failure:5
+    ports:
+      - "127.0.0.1:18089:8080"
+    environment:
+      MONGO_URL: mongodb://mongo:27017
+      KAFKA_BROKER: kafka:9092
+      ORDERS_URL: http://orders:8080
+    depends_on:
+      mongo:
+        condition: service_healthy
+      orders:
+        condition: service_started
+volumes:
+  ops-mongo:
