@@ -210,6 +210,20 @@ migrations applied. It also installs dependencies, checks, and builds the dashbo
 
 [MIT](LICENSE). Copyright (c) 2026 Sergio David Fernández Villa.
 
-## Grafana k6 load and recovery tests
+## Orders API and benchmark guide
 
-The local orders benchmark verified 6,000/6,000 orders with a median HTTP throughput of 1,719 requests/s at 20 virtual users. After stopping Kafka and forcing the Java process to exit, the test recovered 200/200 queued orders in 21.89 s. See the [k6 benchmark and reproduction steps](docs/orders-k6.md).
+The Java 21 and Spring Boot orders service is an optional companion to the Go
+webhook processor. It uses a PostgreSQL outbox, Apache Kafka and an idempotent
+consumer. The API accepts orders at `POST /orders` and exposes status with
+`GET /orders/{id}`. The project keeps the original Go webhook benchmarks
+separate from the Java order benchmarks.
+
+| Guide | Covers |
+| --- | --- |
+| [Orders service](docs/orders.md) | Request format, idempotency, PostgreSQL and Kafka behavior, and local setup |
+| [Local Grafana k6 benchmark](docs/orders-k6.md) | Synthetic HTTP load, duplicate requests and recovery verification |
+| [AWS EKS experiment](docs/orders-aws.md) | Recorded cloud run, network path, limitations and verified teardown |
+| [Terraform lab](deploy/lab/README.md) | Optional AWS infrastructure, prerequisites and teardown |
+
+Use the Docker Compose lab for local measurements. The AWS experiment used a
+temporary cluster and its resources were deleted after verification.

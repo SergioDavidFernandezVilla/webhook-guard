@@ -82,6 +82,14 @@ Replaying 100 additional copies of that ID through kafka-console-producer with
 identical keys and values yielded zero lag across three partitions and one
 unchanged receipt (2026-12-18 23:12:46.345053 UTC). No node failure was tested.
 
+## Related measured runs
+
+This page records the original development lab. The later
+[Grafana k6 run](orders-k6.md) repeated local load and recovery with a different
+client. The [AWS EKS report](orders-aws.md) records a separate cloud experiment.
+Its infrastructure was deleted after testing. Keep results and network paths
+separate when comparing measurements.
+
 ## AWS delivery prerequisites
 
 The orders workflow tests Compose on PRs and main. Manual dispatch from main
@@ -103,7 +111,7 @@ Kafka bootstrap addresses, broker authentication and TLS properties. Use
 ORDERS_REPLICAS=3 with a suitable three-broker topic and min.insync.replicas=2.
 The demo plaintext single broker is local only. Review image and dependency
 patches before deployment. If rollout fails inspect events and roll back to the
-previous known-good digest. AWS provisioning and live deployment were not tested.
+previous known-good digest. The workflow in this section was not exercised for the AWS experiment. See the [AWS EKS benchmark](orders-aws.md) for the actual Terraform-based deployment and cleanup.
 
 ## CV wording
 
