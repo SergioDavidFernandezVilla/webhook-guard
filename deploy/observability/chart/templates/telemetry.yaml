@@ -1,0 +1,168 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wg-otel
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: wg-otel}
+  template:
+    metadata:
+      labels: {app: wg-otel}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/telemetry-config.yaml") . | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: collector
+          image: {{ .Values.images.collector | quote }}
+          args: ["--config=/config/collector.yaml"]
+          readinessProbe:
+            httpGet: {path: /, port: 13133}
+            periodSeconds: 2
+          volumeMounts:
+            - {name: config, mountPath: /config, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: wg-otel}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: wg-otel
+spec:
+  selector: {app: wg-otel}
+  ports:
+    - {name: otlp, port: 4318}
+    - {name: prometheus, port: 8889}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wg-prometheus
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: wg-prometheus}
+  template:
+    metadata:
+      labels: {app: wg-prometheus}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/telemetry-config.yaml") . | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {fsGroup: 65534}
+      containers:
+        - name: prometheus
+          image: {{ .Values.images.prometheus | quote }}
+          args: ["--config.file=/config/prometheus.yaml", "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=2h"]
+          readinessProbe:
+            httpGet: {path: /-/ready, port: 9090}
+            periodSeconds: 2
+          volumeMounts:
+            - {name: config, mountPath: /config, readOnly: true}
+            - {name: storage, mountPath: /prometheus}
+      volumes:
+        - name: config
+          configMap: {name: wg-prometheus}
+        - {name: storage, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: wg-prometheus
+spec:
+  selector: {app: wg-prometheus}
+  ports:
+    - {name: http, port: 9090}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wg-tempo
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: wg-tempo}
+  template:
+    metadata:
+      labels: {app: wg-tempo}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/telemetry-config.yaml") . | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {fsGroup: 10001}
+      containers:
+        - name: tempo
+          image: {{ .Values.images.tempo | quote }}
+          args: ["-config.file=/config/tempo.yaml"]
+          readinessProbe:
+            httpGet: {path: /ready, port: 3200}
+            periodSeconds: 2
+          volumeMounts:
+            - {name: config, mountPath: /config, readOnly: true}
+            - {name: storage, mountPath: /tmp/tempo}
+      volumes:
+        - name: config
+          configMap: {name: wg-tempo}
+        - {name: storage, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: wg-tempo
+spec:
+  selector: {app: wg-tempo}
+  ports:
+    - {name: http, port: 3200}
+    - {name: otlp, port: 4317}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wg-grafana
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: wg-grafana}
+  template:
+    metadata:
+      labels: {app: wg-grafana}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/telemetry-config.yaml") . | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {fsGroup: 472}
+      containers:
+        - name: grafana
+          image: {{ .Values.images.grafana | quote }}
+          env:
+            - {name: GF_AUTH_ANONYMOUS_ENABLED, value: "true"}
+            - {name: GF_AUTH_ANONYMOUS_ORG_ROLE, value: Viewer}
+            - {name: GF_AUTH_DISABLE_LOGIN_FORM, value: "true"}
+            - {name: GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION, value: "true"}
+            - {name: GF_ANALYTICS_REPORTING_ENABLED, value: "false"}
+            - {name: GF_ANALYTICS_CHECK_FOR_UPDATES, value: "false"}
+          readinessProbe:
+            httpGet: {path: /api/health, port: 3000}
+            periodSeconds: 2
+          volumeMounts:
+            - {name: storage, mountPath: /var/lib/grafana}
+            - {name: config, mountPath: /etc/grafana/provisioning/datasources/orders.yaml, subPath: datasources.yaml, readOnly: true}
+            - {name: config, mountPath: /etc/grafana/provisioning/dashboards/orders.yaml, subPath: dashboards.yaml, readOnly: true}
+            - {name: config, mountPath: /var/lib/grafana/dashboards/orders.json, subPath: orders.json, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: wg-grafana}
+        - {name: storage, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: wg-grafana
+spec:
+  type: NodePort
+  selector: {app: wg-grafana}
+  ports:
+    - {name: http, port: 3000, nodePort: 30300}

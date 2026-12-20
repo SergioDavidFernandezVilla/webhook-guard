@@ -1,0 +1,50 @@
+{
+  "k6_vus": 20,
+  "load": [
+    {
+      "orders": 1000,
+      "http_p95_ms": 77.131,
+      "requests_per_second": 847.71,
+      "received_orders": 1000,
+      "failed_http": 0
+    },
+    {
+      "orders": 1000,
+      "http_p95_ms": 67.644,
+      "requests_per_second": 1064.02,
+      "received_orders": 1000,
+      "failed_http": 0
+    },
+    {
+      "orders": 1000,
+      "http_p95_ms": 64.539,
+      "requests_per_second": 1200.42,
+      "received_orders": 1000,
+      "failed_http": 0
+    }
+  ],
+  "median_http_p95_ms": 67.644,
+  "pod_recovery": {
+    "seconds_to_two_ready": 10.887,
+    "min_ready_sampled": 1,
+    "readiness_get_samples": 71,
+    "failed_readiness_get_samples": 0
+  },
+  "kafka_recovery": {
+    "accepted_while_kafka_offline": 200,
+    "pending_at_restart": 200,
+    "verified_receipts": 200,
+    "seconds_to_all_receipts": 6.528,
+    "kafka_end_offsets_before": 3120,
+    "kafka_end_offsets_after": 3320
+  },
+  "telemetry": {
+    "prometheus_post_orders_counter": 2452,
+    "tempo_matching_traces_sample": 5,
+    "grafana_dashboard_provisioned": true,
+    "grafana_datasources": [
+      "Prometheus",
+      "Tempo"
+    ]
+  }
+}

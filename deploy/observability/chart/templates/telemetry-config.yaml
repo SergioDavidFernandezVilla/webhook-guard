@@ -1,0 +1,95 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wg-otel
+data:
+  collector.yaml: |
+    extensions:
+      health_check: {endpoint: "0.0.0.0:13133"}
+    receivers:
+      otlp:
+        protocols:
+          http: {endpoint: "0.0.0.0:4318"}
+    processors:
+      batch: {timeout: 1s}
+    exporters:
+      prometheus:
+        endpoint: "0.0.0.0:8889"
+        resource_to_telemetry_conversion: {enabled: true}
+      otlp/tempo:
+        endpoint: "wg-tempo:4317"
+        tls: {insecure: true}
+    service:
+      extensions: [health_check]
+      pipelines:
+        metrics: {receivers: [otlp], processors: [batch], exporters: [prometheus]}
+        traces: {receivers: [otlp], processors: [batch], exporters: [otlp/tempo]}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wg-prometheus
+data:
+  prometheus.yaml: |
+    global:
+      scrape_interval: 3s
+      evaluation_interval: 3s
+    scrape_configs:
+      - job_name: otel-orders
+        static_configs:
+          - targets: ["wg-otel:8889"]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wg-tempo
+data:
+  tempo.yaml: |
+    server:
+      http_listen_port: 3200
+    distributor:
+      receivers:
+        otlp:
+          protocols:
+            grpc: {endpoint: "0.0.0.0:4317"}
+    ingester:
+      max_block_duration: 2m
+    compactor:
+      compaction: {block_retention: 1h}
+    storage:
+      trace:
+        backend: local
+        wal: {path: /tmp/tempo/wal}
+        local: {path: /tmp/tempo/blocks}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wg-grafana
+data:
+  datasources.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        uid: wg-prometheus
+        type: prometheus
+        url: http://wg-prometheus:9090
+        access: proxy
+        isDefault: true
+        jsonData:
+          httpMethod: GET
+      - name: Tempo
+        uid: wg-tempo
+        type: tempo
+        url: http://wg-tempo:3200
+        access: proxy
+  dashboards.yaml: |
+    apiVersion: 1
+    providers:
+      - name: Webhook Guard
+        folder: Webhook Guard
+        type: file
+        editable: false
+        options: {path: /var/lib/grafana/dashboards}
+  orders.json: |
+{{ .Files.Get "files/orders-dashboard.json" | indent 4 }}

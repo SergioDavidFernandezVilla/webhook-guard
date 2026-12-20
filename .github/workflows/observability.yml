@@ -1,0 +1,52 @@
+name: Local orders observability
+on:
+  pull_request:
+    paths:
+      - "deploy/observability/**"
+      - "orders/**"
+      - "migrations/**"
+      - "bench/orders/observe.py"
+      - "bench/orders/k6.js"
+      - ".github/workflows/observability.yml"
+  push:
+    branches: [main]
+    paths:
+      - "deploy/observability/**"
+      - "orders/**"
+      - "migrations/**"
+      - "bench/orders/observe.py"
+      - "bench/orders/k6.js"
+      - ".github/workflows/observability.yml"
+permissions:
+  contents: read
+jobs:
+  observability:
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the local tools image
+        run: |
+          docker build -t wg-observe-tools:local -f deploy/observability/toolbox.Dockerfile deploy/observability
+          docker network inspect kind >/dev/null 2>&1 || docker network create kind
+      - name: Deploy with Ansible and Helm
+        run: |
+          docker run --rm --network kind -v /var/run/docker.sock:/var/run/docker.sock \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/work,readonly" wg-observe-tools:local up
+      - name: Check p95, fault recovery and telemetry
+        run: |
+          set -o pipefail
+          docker run --rm --network kind -v /var/run/docker.sock:/var/run/docker.sock \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/work,readonly" wg-observe-tools:local \
+            verify --iterations 200 --runs 1 --fault-orders 30 | tee observability-results.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orders-observability
+          path: observability-results.json
+      - name: Delete the disposable CI cluster
+        if: always()
+        run: |
+          if docker image inspect wg-observe-tools:local >/dev/null 2>&1 && docker network inspect kind >/dev/null 2>&1; then
+            docker run --rm --network kind -v /var/run/docker.sock:/var/run/docker.sock \
+              --mount "type=bind,source=$GITHUB_WORKSPACE,target=/work,readonly" wg-observe-tools:local destroy
+          fi

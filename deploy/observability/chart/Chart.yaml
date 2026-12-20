@@ -1,0 +1,5 @@
+apiVersion: v2
+name: wg-observe
+description: Local Webhook Guard order pipeline with OpenTelemetry, Prometheus and Grafana
+type: application
+version: 0.1.0
