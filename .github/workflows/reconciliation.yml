@@ -1,0 +1,40 @@
+name: Reconciliation console
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  reconciliation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RECONCILIATION_RELAY_INITIAL_DELAY: PT5M
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: reconciliation-console/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: npm ci --prefix reconciliation-console
+      - run: |
+          python -m pip install playwright==1.66.0
+          python -m playwright install --with-deps chromium
+      - run: docker compose -p wgrecon -f docker-compose.yml -f compose.orders.yml -f compose.reconciliation.yml up -d --build --wait --wait-timeout 120 reconciliation
+      - name: Verify filters, keyboard and stale responses
+        run: |
+          set -o pipefail
+          python bench/orders/reconciliation.py | tee reconciliation-results.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reconciliation-console-results
+          path: reconciliation-results.json
+      - if: failure()
+        run: docker compose -p wgrecon -f docker-compose.yml -f compose.orders.yml -f compose.reconciliation.yml logs --tail=120 reconciliation orders postgres
+      - if: always()
+        run: docker compose -p wgrecon -f docker-compose.yml -f compose.orders.yml -f compose.reconciliation.yml down

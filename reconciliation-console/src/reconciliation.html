@@ -1,0 +1,83 @@
+<a class="skip" href="#results">Skip to results</a>
+<header class="mast"><span>Webhook Guard</span></header>
+<main>
+  <h1>Order reconciliation</h1>
+  <form [formGroup]="filters" (submit)="$event.preventDefault()">
+    <fieldset>
+      <legend>Filter orders</legend>
+      <div class="filters">
+        <label for="order-id">Order ID
+          <input id="order-id" type="search" placeholder="Exact order ID" maxlength="80"
+            [attr.aria-invalid]="filters.controls.orderId.invalid || null"
+            [attr.aria-describedby]="filters.controls.orderId.invalid ? 'order-error' : null" formControlName="orderId">
+        </label>
+        <label for="delivery">Delivery
+          <select id="delivery" formControlName="delivery">
+            <option value="">All deliveries</option>
+            <option value="queued">Queued</option><option value="published">Published</option>
+            <option value="received">Received</option>
+          </select>
+        </label>
+        <label for="ledger">Ledger match
+          <select id="ledger" formControlName="ledger">
+            <option value="">All ledger results</option>
+            <option value="missing">No match</option><option value="matched">One match</option>
+            <option value="multiple">Multiple matches</option>
+          </select>
+        </label>
+        <button class="quiet" type="button" (click)="reset()">Clear filters</button>
+      </div>
+    </fieldset>
+  </form>
+
+  <section aria-labelledby="results">
+    @let resultView = result | async;
+    <div class="result-header">
+      <h2 id="results" tabindex="-1">Orders</h2>
+      <button type="button" class="quiet" (click)="navigate(resultView?.afterId ?? '')">Refresh</button>
+    </div>
+    @if (resultView; as view) {
+      @switch (view.kind) {
+        @case ('loading') { <p class="notice" role="status">Loading orders…</p> }
+        @case ('invalid') { <p id="order-error" class="notice" role="alert">Use up to 80 letters, digits, hyphens or underscores.</p> }
+        @case ('error') { <p class="notice" role="alert">Orders could not be loaded. Use Refresh to try again.</p> }
+        @case ('ready') {
+          @if (view.page.items.length) {
+            <p class="summary" role="status">{{ view.page.items.length }} orders on this page</p>
+            <div class="table-frame" role="region" aria-label="Order results table" tabindex="0">
+              <table aria-label="Order reconciliation">
+                <thead><tr>
+                  <th scope="col">Order ID</th><th scope="col">Delivery</th><th scope="col">Ledger match</th>
+                  <th scope="col">Amount (minor units)</th><th scope="col">Queued</th>
+                  <th scope="col">Published</th><th scope="col">Received</th>
+                </tr></thead>
+                <tbody>
+                  @for (order of view.page.items; track order.id) {
+                    <tr>
+                      <th scope="row">{{ order.id }}</th>
+                      <td><span class="badge" [class.received]="order.delivery === 'received'">{{ labels[order.delivery] }}</span></td>
+                      <td><span class="badge" [class.received]="order.ledgerMatches === 1">{{ ledgerLabel(order.ledgerMatches) }}</span></td>
+                      <td>{{ order.amountMinor }} {{ order.currency }}</td>
+                      <td><time [attr.datetime]="order.queuedAt">{{ order.queuedAt | date:'MMM d, HH:mm:ss':'UTC' }}</time></td>
+                      <td>@if (order.publishedAt) { <time [attr.datetime]="order.publishedAt">{{ order.publishedAt | date:'MMM d, HH:mm:ss':'UTC' }}</time> } @else { Pending }</td>
+                      <td>@if (order.receivedAt) { <time [attr.datetime]="order.receivedAt">{{ order.receivedAt | date:'MMM d, HH:mm:ss':'UTC' }}</time> } @else { Pending }</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            <p class="timezone">Timestamps in UTC</p>
+          } @else {
+            <p class="notice" role="status">No orders match these filters.</p>
+          }
+          @if (view.afterId || view.page.nextAfterId) {
+            <nav aria-label="Order result pages">
+              @if (view.afterId) { <button type="button" class="quiet" (click)="navigate()">First page</button> }
+              @if (view.page.nextAfterId; as more) { <button type="button" (click)="navigate(more)">Next page</button> }
+            </nav>
+          }
+        }
+      }
+    }
+  </section>
+</main>
